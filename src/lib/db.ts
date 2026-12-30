@@ -83,6 +83,7 @@ export async function loadSettings(): Promise<AppSettings> {
       mergedProviders.push({
         ...def,
         apiKey: secrets.apiKeys?.[def.id] ?? '',
+        health: def.health || { status: 'unknown' as const, successCount: 0, errorCount: 0 },
       });
     }
   }
