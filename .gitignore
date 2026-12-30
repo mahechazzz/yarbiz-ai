@@ -1,0 +1,13 @@
+node_modules
+dist
+release
+android
+ios
+.env
+.env.*
+*.local
+*.keys.json
+yarbiz-secrets*
+*.log
+.DS_Store
+Thumbs.db
