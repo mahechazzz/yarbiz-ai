@@ -154,7 +154,7 @@ export type ActiveMobileTab = 'chat' | 'preview' | 'code' | 'files';
 
 export interface ElectronAPI {
   isElectron: boolean;
-  getInfo: () => Promise<{ isElectron: boolean; platform: string; version: string; workspaceDir: string }>;
+  getInfo: () => Promise<{ isElectron: boolean; platform: string; version: string; workspaceDir: string; userDataDir?: string }>;
   pickWorkspace: () => Promise<string | null>;
   pickProjectFolder: () => Promise<{
     path: string;
@@ -185,6 +185,8 @@ export interface ElectronAPI {
   secretsSave: (json: string) => Promise<{ ok: boolean; encrypted?: boolean; error?: string }>;
   secretsLoad: () => Promise<string | null>;
   openExternal: (url: string) => Promise<void>;
+  downloadAndInstallUpdate: (url: string, filename: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+  onUpdateProgress: (cb: (data: { received: number; total: number; percent: number }) => void) => () => void;
 }
 
 declare global {

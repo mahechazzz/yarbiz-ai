@@ -15,4 +15,10 @@ contextBridge.exposeInMainWorld('yarbizDesktop', {
   secretsSave: (json) => ipcRenderer.invoke('secrets:save', json),
   secretsLoad: () => ipcRenderer.invoke('secrets:load'),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  downloadAndInstallUpdate: (url, filename) => ipcRenderer.invoke('updater:downloadAndInstall', url, filename),
+  onUpdateProgress: (callback) => {
+    const handler = (_e, data) => callback(data);
+    ipcRenderer.on('updater:progress', handler);
+    return () => ipcRenderer.removeListener('updater:progress', handler);
+  },
 });

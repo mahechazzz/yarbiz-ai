@@ -1,4 +1,5 @@
 import {
+  ArrowDownCircle,
   Cloud,
   FolderOpen,
   FolderPlus,
@@ -19,6 +20,8 @@ interface SidebarProps {
   activeConversationId: string;
   activeProjectId: string;
   workspaceDir: string;
+  appVersion: string;
+  hasUpdate: boolean;
   githubUsername?: string;
   lastSyncAt?: number;
   isOpenMobile: boolean;
@@ -31,6 +34,7 @@ interface SidebarProps {
   onNewProject: () => void;
   onPickWorkspace: () => void;
   onOpenExistingFolder: () => void;
+  onOpenUpdates: () => void;
   onOpenSettings: () => void;
   onOpenSync: () => void;
   onOpenGitHub: () => void;
@@ -42,6 +46,8 @@ export function Sidebar({
   activeConversationId,
   activeProjectId,
   workspaceDir,
+  appVersion,
+  hasUpdate,
   githubUsername,
   lastSyncAt,
   isOpenMobile,
@@ -54,6 +60,7 @@ export function Sidebar({
   onNewProject,
   onPickWorkspace,
   onOpenExistingFolder,
+  onOpenUpdates,
   onOpenSettings,
   onOpenSync,
   onOpenGitHub,
@@ -267,6 +274,20 @@ export function Sidebar({
             <Smartphone className="h-4 w-4 text-cyan-400" />
           )}
           <span className="flex-1 truncate text-left">Cuenta y Emparejar QR</span>
+        </button>
+
+        <button
+          onClick={() => {
+            onOpenUpdates();
+            onCloseMobile();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs text-slate-300 hover:bg-panel hover:text-white"
+        >
+          <ArrowDownCircle className={`h-4 w-4 ${hasUpdate ? 'text-emerald-400' : 'text-slate-400'}`} />
+          <span className="flex-1 truncate text-left">
+            {hasUpdate ? 'Actualización disponible' : `Actualizaciones (v${appVersion})`}
+          </span>
+          {hasUpdate && <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />}
         </button>
 
         <button

@@ -99,6 +99,7 @@ ipcMain.handle('app:info', () => {
     platform: process.platform,
     version: app.getVersion(),
     workspaceDir: cfg.workspaceDir,
+    userDataDir: app.getPath('userData'),
   };
 });
 
@@ -279,6 +280,58 @@ ipcMain.handle('secrets:load', () => {
 ipcMain.handle('shell:openExternal', (_e, url) => {
   if (/^https?:\/\//i.test(url)) {
     return shell.openExternal(url);
+  }
+});
+
+// IPC: Safe In-Place Desktop Updater (preserves %APPDATA%\yarbiz-ai data!)
+ipcMain.handle('updater:downloadAndInstall', async (event, downloadUrl, filename) => {
+  const allowedHosts = ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
+  let parsed;
+  try {
+    parsed = new URL(downloadUrl);
+  } catch {
+    return { ok: false, error: 'URL de actualización inválida.' };
+  }
+  if (parsed.protocol !== 'https:' || !allowedHosts.includes(parsed.hostname)) {
+    return { ok: false, error: 'Origen de actualización no autorizado.' };
+  }
+
+  const safeName = path.basename(String(filename || 'YarbizAI-Update.exe')).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const destPath = path.join(app.getPath('downloads'), safeName);
+
+  try {
+    const res = await fetch(downloadUrl, { redirect: 'follow' });
+    if (!res.ok || !res.body) {
+      return { ok: false, error: `Error descargando actualización (HTTP ${res.status}).` };
+    }
+    const total = Number(res.headers.get('content-length') || 0);
+    let received = 0;
+    const reader = res.body.getReader();
+    const outStream = fs.createWriteStream(destPath);
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        outStream.write(Buffer.from(value));
+        const percent = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
+        event.sender.send('updater:progress', { received, total, percent });
+      }
+    } finally {
+      outStream.end();
+      await new Promise((resolve) => outStream.on('finish', resolve));
+    }
+
+    const openErr = await shell.openPath(destPath);
+    if (openErr) {
+      return { ok: false, error: `Archivo guardado en ${destPath}, pero no se pudo abrir: ${openErr}` };
+    }
+    // Quit shortly after launching installer so Setup can overwrite cleanly without touching userData
+    setTimeout(() => app.quit(), 1200);
+    return { ok: true, path: destPath };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Error descargando actualización.' };
   }
 });
 

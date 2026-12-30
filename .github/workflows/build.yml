@@ -68,6 +68,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Read app version from package.json
+        id: ver
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          CODE=$(node -p "const p=require('./package.json').version.split('.').map(Number); p[0]*10000 + (p[1]||0)*100 + (p[2]||0)")
+          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "code=$CODE" >> $GITHUB_OUTPUT
+          echo "Android versionName=$VER versionCode=$CODE"
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -79,8 +88,12 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Configure AndroidManifest permissions
+      - name: Set Android versionCode/versionName & permissions
         run: |
+          GRADLE="android/app/build.gradle"
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ steps.ver.outputs.code }}/" "$GRADLE"
+          sed -i -E "s/versionName \"[^\"]+\"/versionName \"${{ steps.ver.outputs.version }}\"/" "$GRADLE"
+
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
             sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
@@ -88,9 +101,20 @@ jobs:
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
             sed -i 's/<\/manifest>/    <uses-permission android:name="android.permission.INTERNET" \/>\n<\/manifest>/' "$MANIFEST"
           fi
-          cat "$MANIFEST"
 
-      - name: Build Android APK (Debug Signed - ready to install)
+      - name: Restore persistent Android debug keystore if configured
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Restored persistent debug keystore for seamless in-place APK upgrades."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; using fresh runner debug keystore."
+          fi
+
+      - name: Build Android APK
         working-directory: android
         run: |
           chmod +x gradlew
@@ -101,7 +125,7 @@ jobs:
           mkdir -p artifacts
           APK_PATH=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           echo "Found APK: $APK_PATH"
-          cp "$APK_PATH" artifacts/YarbizAI-1.1.0-Android.apk
+          cp "$APK_PATH" "artifacts/YarbizAI-${{ steps.ver.outputs.version }}-Android.apk"
           ls -lh artifacts/
 
       - name: Upload Android .apk artifact
@@ -115,6 +139,15 @@ jobs:
     needs: [build-windows, build-android]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout package.json for version
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: package.json
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
       - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
@@ -127,24 +160,32 @@ jobs:
           name: yarbiz-android-apk
           path: release-assets
 
-      - name: List release assets
-        run: ls -lh release-assets
+      - name: Clear previous assets from latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}"
+          ASSETS=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
+          for NAME in $ASSETS; do
+            echo "Removing old asset: $NAME"
+            gh release delete-asset "$TAG" "$NAME" --repo "${{ github.repository }}" -y || true
+          done
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: Yarbiz AI ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0 (Latest)' }}
+          name: Yarbiz AI v${{ steps.ver.outputs.version }} (Latest)
           draft: false
           prerelease: false
           make_latest: 'true'
           body: |
-            ## Descargas de Yarbiz AI
-            - **Windows Portable (.exe)**: Ejecuta sin instalar (con herramientas locales de archivos y terminal PowerShell).
-            - **Windows Instalador (.exe)**: Instalador completo con acceso directo en el escritorio y menú Inicio.
-            - **Android (.apk)**: Instala directamente en tu celular (habilita *Instalar apps de fuentes desconocidas*).
+            ## Descargas de Yarbiz AI v${{ steps.ver.outputs.version }}
+            - **Windows Instalador (.exe)**: Se actualiza **encima** sin borrar tus chats, proyectos ni API keys (`%APPDATA%\yarbiz-ai`).
+            - **Windows Portable (.exe)**: Reemplaza el `.exe` manteniendo todos tus datos en `%APPDATA%\yarbiz-ai`.
+            - **Android (.apk)**: Actualiza conservando tus datos si se firma con el mismo keystore (`ANDROID_KEYSTORE_BASE64`). Usa **Cuenta y Emparejar QR** o **Respaldo local (.json)** antes de actualizar si instalaste una versión firmada con otra clave.
 
-            > **Seguridad:** Ninguna API key está incluida en los instaladores. Configúralas al abrir la app en **Ajustes → Proveedores de IA** o sincronízalas desde tu PC mediante **Emparejar Celular (QR)** con cifrado AES-256.
+            > **Seguridad:** Ninguna API key está incluida en los instaladores.
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

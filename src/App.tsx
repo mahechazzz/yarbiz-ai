@@ -40,6 +40,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { SyncModal } from './components/SyncModal';
 import { GitHubModal } from './components/GitHubModal';
 import { NewProjectModal, type ProjectTemplate } from './components/NewProjectModal';
+import { UpdateModal } from './components/UpdateModal';
+import { checkForUpdates, getAppVersion, type UpdateCheckResult } from './lib/updater';
 
 function createInitialProject(): Project {
   const now = Date.now();
@@ -149,7 +151,10 @@ export default function App() {
   const [showSync, setShowSync] = useState(false);
   const [showGitHub, setShowGitHub] = useState(false);
   const [showNewProject, setShowNewProject] = useState(false);
+  const [showUpdates, setShowUpdates] = useState(false);
   const [workspaceDir, setWorkspaceDir] = useState('');
+  const [userDataDir, setUserDataDir] = useState('');
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [consoleEntries, setConsoleEntries] = useState<PreviewConsoleEntry[]>([]);
 
@@ -177,9 +182,16 @@ export default function App() {
         try {
           const info = await window.yarbizDesktop.getInfo();
           if (alive && info?.workspaceDir) setWorkspaceDir(info.workspaceDir);
+          if (alive && info?.userDataDir) setUserDataDir(info.userDataDir);
         } catch {}
       }
       setHydrated(true);
+      // Silently check for updates in background
+      checkForUpdates()
+        .then((res) => {
+          if (alive) setUpdateResult(res);
+        })
+        .catch(() => {});
     })();
     return () => {
       alive = false;
@@ -598,6 +610,8 @@ header{display:flex;align-items:center;justify-content:space-between;margin-bott
         activeConversationId={activeConversation.id}
         activeProjectId={activeProject.id}
         workspaceDir={workspaceDir}
+        appVersion={getAppVersion()}
+        hasUpdate={Boolean(updateResult?.hasUpdate)}
         githubUsername={settings.github.username}
         lastSyncAt={settings.account.lastSyncAt}
         isOpenMobile={sidebarOpenMobile}
@@ -618,6 +632,7 @@ header{display:flex;align-items:center;justify-content:space-between;margin-bott
         onNewProject={() => setShowNewProject(true)}
         onPickWorkspace={handlePickWorkspace}
         onOpenExistingFolder={handleOpenExistingFolder}
+        onOpenUpdates={() => setShowUpdates(true)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenSync={() => setShowSync(true)}
         onOpenGitHub={() => setShowGitHub(true)}
@@ -852,6 +867,17 @@ header{display:flex;align-items:center;justify-content:space-between;margin-bott
           onOpenExistingFolder={handleOpenExistingFolder}
           onCreate={handleCreateProject}
           onClose={() => setShowNewProject(false)}
+        />
+      )}
+      {showUpdates && (
+        <UpdateModal
+          settings={settings}
+          conversations={conversations}
+          projects={projects}
+          userDataDir={userDataDir}
+          initialResult={updateResult}
+          onUpdateResult={setUpdateResult}
+          onClose={() => setShowUpdates(false)}
         />
       )}
     </div>

@@ -1,6 +1,6 @@
 {
   "name": "yarbiz-ai",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Agente autónomo de IA multi-proveedor con rotación inteligente, builder con live preview, GitHub deploy y sincronización PC/móvil.",
   "main": "electron/main.cjs",
   "type": "module",
