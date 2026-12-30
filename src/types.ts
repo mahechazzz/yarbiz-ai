@@ -70,6 +70,7 @@ export interface Project {
   slug: string;
   description: string;
   files: Record<string, ProjectFile>;
+  localPath?: string; // absolute folder path on PC Desktop when linked
   githubRepo?: string; // e.g. "mahechazzz/mi-app"
   githubPagesUrl?: string;
   githubBranch?: string;
@@ -155,12 +156,19 @@ export interface ElectronAPI {
   isElectron: boolean;
   getInfo: () => Promise<{ isElectron: boolean; platform: string; version: string; workspaceDir: string }>;
   pickWorkspace: () => Promise<string | null>;
-  openWorkspace: (projectSlug?: string) => Promise<{ ok: boolean; path: string }>;
-  fsList: (projectSlug?: string) => Promise<{ path: string; size: number; modified: number }[]>;
-  fsRead: (projectSlug: string | undefined, relPath: string) => Promise<string>;
-  fsWrite: (projectSlug: string | undefined, relPath: string, content: string) => Promise<{ ok: boolean; fullPath: string }>;
-  fsDelete: (projectSlug: string | undefined, relPath: string) => Promise<{ ok: boolean }>;
-  exec: (command: string, projectSlug?: string, timeoutMs?: number) => Promise<{
+  pickProjectFolder: () => Promise<{
+    path: string;
+    name: string;
+    files: Record<string, string>;
+    totalFound: number;
+    loadedCount: number;
+  } | null>;
+  openWorkspace: (projectRef?: string) => Promise<{ ok: boolean; path: string }>;
+  fsList: (projectRef?: string) => Promise<{ path: string; size: number; modified: number }[]>;
+  fsRead: (projectRef: string | undefined, relPath: string) => Promise<string>;
+  fsWrite: (projectRef: string | undefined, relPath: string, content: string) => Promise<{ ok: boolean; fullPath: string }>;
+  fsDelete: (projectRef: string | undefined, relPath: string) => Promise<{ ok: boolean }>;
+  exec: (command: string, projectRef?: string, timeoutMs?: number) => Promise<{
     ok: boolean;
     exitCode: number;
     stdout: string;

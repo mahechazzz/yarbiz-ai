@@ -192,7 +192,7 @@ async function executeTool(
         return { output: found.content.slice(0, 12000), projectChanged: false, shouldPreview: false };
       }
       if (isElectron() && window.yarbizDesktop?.fsRead) {
-        const content = await window.yarbizDesktop.fsRead(project.slug, p);
+        const content = await window.yarbizDesktop.fsRead((project.localPath || project.slug), p);
         return { output: content.slice(0, 12000), projectChanged: false, shouldPreview: false };
       }
       throw new Error(`Archivo "${p}" no encontrado.`);
@@ -208,7 +208,7 @@ async function executeTool(
       };
       project.updatedAt = Date.now();
       if (isElectron() && window.yarbizDesktop?.fsWrite) {
-        await window.yarbizDesktop.fsWrite(project.slug, p, content);
+        await window.yarbizDesktop.fsWrite((project.localPath || project.slug), p, content);
       }
       callbacks.onProjectUpdate({ ...project });
       const isWeb = /\.(html?|css|js|svg)$/i.test(p);
@@ -236,7 +236,7 @@ async function executeTool(
       };
       project.updatedAt = Date.now();
       if (isElectron() && window.yarbizDesktop?.fsWrite) {
-        await window.yarbizDesktop.fsWrite(project.slug, p, updated);
+        await window.yarbizDesktop.fsWrite((project.localPath || project.slug), p, updated);
       }
       callbacks.onProjectUpdate({ ...project });
       callbacks.onPreviewNeeded();
@@ -250,7 +250,7 @@ async function executeTool(
       project.files = next;
       project.updatedAt = Date.now();
       if (isElectron() && window.yarbizDesktop?.fsDelete) {
-        await window.yarbizDesktop.fsDelete(project.slug, p);
+        await window.yarbizDesktop.fsDelete((project.localPath || project.slug), p);
       }
       callbacks.onProjectUpdate({ ...project });
       return { output: `Archivo eliminado: ${p}.`, projectChanged: true, shouldPreview: false };
@@ -266,7 +266,7 @@ async function executeTool(
           shouldPreview: false,
         };
       }
-      const res = await window.yarbizDesktop.exec(cmd, project.slug, 60000);
+      const res = await window.yarbizDesktop.exec(cmd, (project.localPath || project.slug), 60000);
       return {
         output: `exit=${res.exitCode}\nstdout:\n${res.stdout}\n${res.stderr ? `stderr:\n${res.stderr}` : ''}`,
         projectChanged: false,

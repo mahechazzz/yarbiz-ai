@@ -39,6 +39,7 @@ import { CodeEditor } from './components/CodeEditor';
 import { SettingsModal } from './components/SettingsModal';
 import { SyncModal } from './components/SyncModal';
 import { GitHubModal } from './components/GitHubModal';
+import { NewProjectModal, type ProjectTemplate } from './components/NewProjectModal';
 
 function createInitialProject(): Project {
   const now = Date.now();
@@ -147,6 +148,8 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showSync, setShowSync] = useState(false);
   const [showGitHub, setShowGitHub] = useState(false);
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [workspaceDir, setWorkspaceDir] = useState('');
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [consoleEntries, setConsoleEntries] = useState<PreviewConsoleEntry[]>([]);
 
@@ -170,6 +173,12 @@ export default function App() {
       setConversations(initialConversations);
       setActiveProjectId(initialProjects[0].id);
       setActiveConversationId(initialConversations[0].id);
+      if (isElectron() && window.yarbizDesktop?.getInfo) {
+        try {
+          const info = await window.yarbizDesktop.getInfo();
+          if (alive && info?.workspaceDir) setWorkspaceDir(info.workspaceDir);
+        } catch {}
+      }
       setHydrated(true);
     })();
     return () => {
@@ -262,16 +271,114 @@ export default function App() {
     });
   };
 
-  const handleNewProject = () => {
-    const name = window.prompt('Nombre del nuevo proyecto:');
-    if (!name || !name.trim()) return;
+  const buildTemplateFiles = (name: string, template: ProjectTemplate): Project['files'] => {
     const now = Date.now();
+    if (template === 'empty') return {};
+    if (template === 'dashboard') {
+      return {
+        'index.html': {
+          path: 'index.html',
+          updatedAt: now,
+          content: `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${name}</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header><h1>${name}</h1><span class="badge">Dashboard</span></header>
+  <main class="grid">
+    <div class="card"><h3>Usuarios</h3><p class="stat" id="users">1,248</p></div>
+    <div class="card"><h3>Ingresos</h3><p class="stat">$4,820</p></div>
+    <div class="card"><h3>Tareas</h3><p class="stat">12 / 15</p></div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>`,
+        },
+        'styles.css': {
+          path: 'styles.css',
+          updatedAt: now,
+          content: `*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#0a0d14;color:#f1f5f9;padding:24px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
+.badge{background:rgba(99,102,241,.18);color:#a5b4fc;padding:4px 12px;border-radius:999px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.card{background:#111622;border:1px solid #242f47;border-radius:16px;padding:20px}
+.card h3{color:#94a3b8;font-size:13px;margin-bottom:8px}
+.stat{font-size:28px;font-weight:700;color:#67e8f9}`,
+        },
+        'app.js': {
+          path: 'app.js',
+          updatedAt: now,
+          content: `console.log('Dashboard ${name} iniciado');`,
+        },
+      };
+    }
+    return {
+      'index.html': {
+        path: 'index.html',
+        updatedAt: now,
+        content: `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${name}</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{min-height:100vh;display:grid;place-items:center;background:#0a0d14;color:#f1f5f9;font-family:system-ui,sans-serif;padding:24px}
+    .card{max-width:460px;width:100%;background:#111622;border:1px solid #242f47;border-radius:20px;padding:28px;text-align:center}
+    h1{font-size:22px;margin-bottom:8px}
+    p{font-size:14px;color:#94a3b8}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>${name}</h1>
+    <p>Proyecto creado con Yarbiz AI. Pide cambios en el chat para construir tu app.</p>
+  </div>
+</body>
+</html>`,
+      },
+    };
+  };
+
+  const handlePickWorkspace = async () => {
+    if (!isElectron() || !window.yarbizDesktop?.pickWorkspace) return;
+    const chosen = await window.yarbizDesktop.pickWorkspace();
+    if (chosen) {
+      setWorkspaceDir(chosen);
+    }
+  };
+
+  const handleOpenExistingFolder = async () => {
+    if (!isElectron() || !window.yarbizDesktop?.pickProjectFolder) return;
+    const picked = await window.yarbizDesktop.pickProjectFolder();
+    if (!picked) return;
+    const now = Date.now();
+    const files: Project['files'] = {};
+    for (const [fp, content] of Object.entries(picked.files)) {
+      files[fp] = { path: fp, content, updatedAt: now };
+    }
+    const existing = projects.find((p) => p.localPath === picked.path);
+    if (existing) {
+      const updated = { ...existing, files: { ...existing.files, ...files }, updatedAt: now };
+      updateProject(updated);
+      setActiveProjectId(existing.id);
+      setShowNewProject(false);
+      setPreviewRefreshKey((k) => k + 1);
+      return;
+    }
     const proj: Project = {
       id: generateId('proj'),
-      name: name.trim(),
-      slug: slugify(name.trim()),
-      description: `Proyecto ${name.trim()}`,
-      files: {},
+      name: picked.name,
+      slug: slugify(picked.name),
+      description: `Carpeta local: ${picked.path}`,
+      localPath: picked.path,
+      files,
       createdAt: now,
       updatedAt: now,
     };
@@ -281,6 +388,57 @@ export default function App() {
     setConversations((prev) => [conv, ...prev]);
     setActiveConversationId(conv.id);
     setConsoleEntries([]);
+    setShowNewProject(false);
+    setPreviewRefreshKey((k) => k + 1);
+  };
+
+  const handleCreateProject = ({
+    name,
+    description,
+    template,
+  }: {
+    name: string;
+    description: string;
+    template: ProjectTemplate;
+  }) => {
+    const now = Date.now();
+    const slug = slugify(name);
+    const files = buildTemplateFiles(name, template);
+    const proj: Project = {
+      id: generateId('proj'),
+      name,
+      slug,
+      description: description || `Proyecto ${name}`,
+      files,
+      createdAt: now,
+      updatedAt: now,
+    };
+    // Mirror initial template files to selected PC workspace folder immediately
+    if (isElectron() && window.yarbizDesktop?.fsWrite) {
+      for (const [fp, f] of Object.entries(files)) {
+        window.yarbizDesktop.fsWrite(slug, fp, f.content).catch(() => {});
+      }
+    }
+    setProjects((prev) => [proj, ...prev]);
+    setActiveProjectId(proj.id);
+    const conv = createInitialConversation(proj.id);
+    setConversations((prev) => [conv, ...prev]);
+    setActiveConversationId(conv.id);
+    setConsoleEntries([]);
+    setPreviewRefreshKey((k) => k + 1);
+  };
+
+  const handleDeleteProject = (id: string) => {
+    setProjects((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((p) => p.id !== id);
+      if (id === activeProjectId && next[0]) {
+        setActiveProjectId(next[0].id);
+        const matchConv = conversations.find((c) => c.projectId === next[0].id);
+        if (matchConv) setActiveConversationId(matchConv.id);
+      }
+      return next;
+    });
   };
 
   const handleUpdateFile = (path: string, content: string) => {
@@ -295,7 +453,7 @@ export default function App() {
     };
     updateProject(updated);
     if (isElectron() && window.yarbizDesktop?.fsWrite) {
-      window.yarbizDesktop.fsWrite(activeProject.slug, path, content).catch(() => {});
+      window.yarbizDesktop.fsWrite(activeProject.localPath || activeProject.slug, path, content).catch(() => {});
     }
   };
 
@@ -305,7 +463,7 @@ export default function App() {
     delete nextFiles[path];
     updateProject({ ...activeProject, files: nextFiles, updatedAt: Date.now() });
     if (isElectron() && window.yarbizDesktop?.fsDelete) {
-      window.yarbizDesktop.fsDelete(activeProject.slug, path).catch(() => {});
+      window.yarbizDesktop.fsDelete(activeProject.localPath || activeProject.slug, path).catch(() => {});
     }
   };
 
@@ -439,6 +597,7 @@ export default function App() {
         projects={projects}
         activeConversationId={activeConversation.id}
         activeProjectId={activeProject.id}
+        workspaceDir={workspaceDir}
         githubUsername={settings.github.username}
         lastSyncAt={settings.account.lastSyncAt}
         isOpenMobile={sidebarOpenMobile}
@@ -455,7 +614,10 @@ export default function App() {
           setConsoleEntries([]);
           setPreviewRefreshKey((k) => k + 1);
         }}
-        onNewProject={handleNewProject}
+        onDeleteProject={handleDeleteProject}
+        onNewProject={() => setShowNewProject(true)}
+        onPickWorkspace={handlePickWorkspace}
+        onOpenExistingFolder={handleOpenExistingFolder}
         onOpenSettings={() => setShowSettings(true)}
         onOpenSync={() => setShowSync(true)}
         onOpenGitHub={() => setShowGitHub(true)}
@@ -681,6 +843,15 @@ export default function App() {
           onUpdateSettings={setSettings}
           onUpdateProject={updateProject}
           onClose={() => setShowGitHub(false)}
+        />
+      )}
+      {showNewProject && (
+        <NewProjectModal
+          workspaceDir={workspaceDir}
+          onChangeWorkspace={handlePickWorkspace}
+          onOpenExistingFolder={handleOpenExistingFolder}
+          onCreate={handleCreateProject}
+          onClose={() => setShowNewProject(false)}
         />
       )}
     </div>

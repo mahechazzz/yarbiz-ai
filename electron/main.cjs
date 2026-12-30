@@ -102,6 +102,14 @@ ipcMain.handle('app:info', () => {
   };
 });
 
+function resolveProjectBase(cfg, projectRef) {
+  if (!projectRef) return path.resolve(cfg.workspaceDir);
+  if (path.isAbsolute(projectRef)) return path.resolve(projectRef);
+  return resolveSafe(cfg.workspaceDir, projectRef);
+}
+
+const TEXT_EXT_RE = /\.(html?|css|scss|less|js|mjs|cjs|ts|tsx|jsx|json|md|txt|svg|xml|yml|yaml|py|java|kt|go|rs|php|sql|env|gitignore|sh|bat|ps1)$/i;
+
 ipcMain.handle('fs:pickWorkspace', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: 'Seleccionar carpeta de proyectos para Yarbiz AI',
@@ -114,33 +122,62 @@ ipcMain.handle('fs:pickWorkspace', async () => {
   return cfg.workspaceDir;
 });
 
-ipcMain.handle('fs:list', (_e, projectSlug) => {
+ipcMain.handle('fs:pickProjectFolder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Seleccionar o crear carpeta para el proyecto',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const folderPath = path.resolve(res.filePaths[0]);
+  const entries = walkDir(folderPath, folderPath);
+  const files = {};
+  let loadedCount = 0;
+  for (const entry of entries) {
+    if (loadedCount >= 60) break;
+    if (entry.size > 256 * 1024) continue;
+    if (!TEXT_EXT_RE.test(entry.path)) continue;
+    try {
+      const full = path.join(folderPath, entry.path);
+      files[entry.path] = fs.readFileSync(full, 'utf-8');
+      loadedCount++;
+    } catch {}
+  }
+  return {
+    path: folderPath,
+    name: path.basename(folderPath) || 'Proyecto Local',
+    files,
+    totalFound: entries.length,
+    loadedCount,
+  };
+});
+
+ipcMain.handle('fs:list', (_e, projectRef) => {
   const cfg = loadDesktopConfig();
-  const base = projectSlug ? resolveSafe(cfg.workspaceDir, projectSlug) : cfg.workspaceDir;
+  const base = resolveProjectBase(cfg, projectRef);
   if (!fs.existsSync(base)) return [];
   return walkDir(base, base);
 });
 
-ipcMain.handle('fs:read', (_e, projectSlug, relPath) => {
+ipcMain.handle('fs:read', (_e, projectRef, relPath) => {
   const cfg = loadDesktopConfig();
-  const base = projectSlug ? resolveSafe(cfg.workspaceDir, projectSlug) : cfg.workspaceDir;
+  const base = resolveProjectBase(cfg, projectRef);
   const target = resolveSafe(base, relPath);
   if (!fs.existsSync(target)) throw new Error(`Archivo no encontrado: ${relPath}`);
   return fs.readFileSync(target, 'utf-8');
 });
 
-ipcMain.handle('fs:write', (_e, projectSlug, relPath, content) => {
+ipcMain.handle('fs:write', (_e, projectRef, relPath, content) => {
   const cfg = loadDesktopConfig();
-  const base = projectSlug ? resolveSafe(cfg.workspaceDir, projectSlug) : cfg.workspaceDir;
+  const base = resolveProjectBase(cfg, projectRef);
   const target = resolveSafe(base, relPath);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, content, 'utf-8');
   return { ok: true, fullPath: target };
 });
 
-ipcMain.handle('fs:delete', (_e, projectSlug, relPath) => {
+ipcMain.handle('fs:delete', (_e, projectRef, relPath) => {
   const cfg = loadDesktopConfig();
-  const base = projectSlug ? resolveSafe(cfg.workspaceDir, projectSlug) : cfg.workspaceDir;
+  const base = resolveProjectBase(cfg, projectRef);
   const target = resolveSafe(base, relPath);
   if (fs.existsSync(target)) {
     fs.rmSync(target, { recursive: true, force: true });
@@ -148,19 +185,19 @@ ipcMain.handle('fs:delete', (_e, projectSlug, relPath) => {
   return { ok: true };
 });
 
-ipcMain.handle('fs:openWorkspace', (_e, projectSlug) => {
+ipcMain.handle('fs:openWorkspace', (_e, projectRef) => {
   const cfg = loadDesktopConfig();
-  const base = projectSlug ? resolveSafe(cfg.workspaceDir, projectSlug) : cfg.workspaceDir;
+  const base = resolveProjectBase(cfg, projectRef);
   fs.mkdirSync(base, { recursive: true });
   shell.openPath(base);
   return { ok: true, path: base };
 });
 
 // IPC: Shell Execution (Windows PowerShell / POSIX sh)
-ipcMain.handle('shell:exec', (_e, command, projectSlug, timeoutMs = 60000) => {
+ipcMain.handle('shell:exec', (_e, command, projectRef, timeoutMs = 60000) => {
   return new Promise((resolve) => {
     const cfg = loadDesktopConfig();
-    const cwd = projectSlug ? resolveSafe(cfg.workspaceDir, projectSlug) : cfg.workspaceDir;
+    const cwd = resolveProjectBase(cfg, projectRef);
     fs.mkdirSync(cwd, { recursive: true });
     exec(
       command,

@@ -1,5 +1,6 @@
 import {
   Cloud,
+  FolderOpen,
   FolderPlus,
   Github,
   MessageSquarePlus,
@@ -10,13 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import type { Conversation, Project } from '../types';
-import { getPlatformLabel } from '../lib/platform';
+import { getPlatformLabel, isElectron } from '../lib/platform';
 
 interface SidebarProps {
   conversations: Conversation[];
   projects: Project[];
   activeConversationId: string;
   activeProjectId: string;
+  workspaceDir: string;
   githubUsername?: string;
   lastSyncAt?: number;
   isOpenMobile: boolean;
@@ -25,7 +27,10 @@ interface SidebarProps {
   onNewConversation: () => void;
   onDeleteConversation: (id: string) => void;
   onSelectProject: (id: string) => void;
+  onDeleteProject: (id: string) => void;
   onNewProject: () => void;
+  onPickWorkspace: () => void;
+  onOpenExistingFolder: () => void;
   onOpenSettings: () => void;
   onOpenSync: () => void;
   onOpenGitHub: () => void;
@@ -36,6 +41,7 @@ export function Sidebar({
   projects,
   activeConversationId,
   activeProjectId,
+  workspaceDir,
   githubUsername,
   lastSyncAt,
   isOpenMobile,
@@ -44,12 +50,19 @@ export function Sidebar({
   onNewConversation,
   onDeleteConversation,
   onSelectProject,
+  onDeleteProject,
   onNewProject,
+  onPickWorkspace,
+  onOpenExistingFolder,
   onOpenSettings,
   onOpenSync,
   onOpenGitHub,
 }: SidebarProps) {
   const platform = getPlatformLabel();
+
+  const shortWorkspace = workspaceDir
+    ? workspaceDir.split(/[/\\]/).slice(-2).join('/')
+    : 'Elegir carpeta…';
 
   const content = (
     <div className="flex h-full w-72 flex-col border-r border-border bg-surface text-slate-200">
@@ -73,7 +86,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Primary action */}
+      {/* Primary actions */}
       <div className="p-3 space-y-2">
         <button
           onClick={() => {
@@ -85,44 +98,92 @@ export function Sidebar({
           <MessageSquarePlus className="h-4 w-4" />
           Nuevo chat
         </button>
+
+        {isElectron() && (
+          <div className="rounded-xl border border-border bg-canvas p-2 space-y-1.5">
+            <button
+              onClick={onPickWorkspace}
+              className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[11px] text-cyan-300 hover:bg-panel"
+              title={workspaceDir || 'Seleccionar carpeta donde se guardan tus proyectos'}
+            >
+              <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate font-mono">{shortWorkspace}</span>
+            </button>
+            <div className="flex gap-1">
+              <button
+                onClick={onPickWorkspace}
+                className="flex-1 rounded-md border border-border bg-panel px-2 py-1 text-[10px] font-medium text-slate-300 hover:border-indigo-500 hover:text-white"
+              >
+                Cambiar carpeta
+              </button>
+              <button
+                onClick={onOpenExistingFolder}
+                className="flex-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/20"
+              >
+                Abrir existente
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Projects */}
       <div className="px-3 pb-2">
         <div className="mb-1.5 flex items-center justify-between px-1">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Proyectos
+            Proyectos ({projects.length})
           </span>
           <button
-            onClick={onNewProject}
-            className="rounded p-0.5 text-slate-400 hover:bg-panel hover:text-cyan-300"
-            title="Nuevo proyecto"
+            onClick={() => {
+              onNewProject();
+              onCloseMobile();
+            }}
+            className="flex items-center gap-1 rounded-md bg-panel px-1.5 py-0.5 text-[10px] font-medium text-cyan-300 hover:bg-indigo-600 hover:text-white"
+            title="Crear nuevo proyecto"
           >
-            <FolderPlus className="h-3.5 w-3.5" />
+            <FolderPlus className="h-3 w-3" /> Nuevo
           </button>
         </div>
-        <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+        <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
           {projects.map((p) => {
             const active = p.id === activeProjectId;
             const fileCount = Object.keys(p.files).length;
             return (
-              <button
+              <div
                 key={p.id}
-                onClick={() => {
-                  onSelectProject(p.id);
-                  onCloseMobile();
-                }}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                className={`group flex items-center rounded-lg px-2 py-1.5 text-xs transition ${
                   active
                     ? 'bg-indigo-500/15 text-indigo-200 ring-1 ring-indigo-500/40'
                     : 'text-slate-300 hover:bg-panel'
                 }`}
               >
-                <span className="truncate font-medium">{p.name}</span>
-                <span className="ml-2 shrink-0 rounded bg-canvas/70 px-1.5 py-0.5 text-[10px] text-slate-400">
+                <button
+                  onClick={() => {
+                    onSelectProject(p.id);
+                    onCloseMobile();
+                  }}
+                  className="flex min-w-0 flex-1 flex-col text-left"
+                >
+                  <span className="truncate font-medium">{p.name}</span>
+                  {p.localPath && (
+                    <span className="truncate font-mono text-[9px] text-slate-500">
+                      {p.localPath}
+                    </span>
+                  )}
+                </button>
+                <span className="ml-1.5 shrink-0 rounded bg-canvas/70 px-1.5 py-0.5 text-[10px] text-slate-400">
                   {fileCount}
                 </span>
-              </button>
+                {projects.length > 1 && (
+                  <button
+                    onClick={() => onDeleteProject(p.id)}
+                    className="ml-1 hidden rounded p-0.5 text-slate-500 hover:bg-red-500/15 hover:text-red-400 group-hover:block"
+                    title="Quitar proyecto de la lista"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>
@@ -224,10 +285,7 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
       <div className="hidden lg:block h-full shrink-0">{content}</div>
-
-      {/* Mobile drawer */}
       {isOpenMobile && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onCloseMobile} />

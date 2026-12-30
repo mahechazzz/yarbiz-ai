@@ -23,6 +23,8 @@ export function CodeEditor({ project, onUpdateFile, onDeleteFile, onRunPreview }
   const [selected, setSelected] = useState<string>(filePaths[0] || '');
   const [draft, setDraft] = useState<string>('');
   const [dirty, setDirty] = useState(false);
+  const [creatingFile, setCreatingFile] = useState(false);
+  const [newFileName, setNewFileName] = useState('');
 
   useEffect(() => {
     if (!selected || !project.files[selected]) {
@@ -48,13 +50,17 @@ export function CodeEditor({ project, onUpdateFile, onDeleteFile, onRunPreview }
     onRunPreview();
   };
 
-  const handleNewFile = () => {
-    const name = window.prompt('Nombre del nuevo archivo (ej: styles.css o js/app.js):');
-    if (!name) return;
-    const clean = name.trim().replace(/^\/+/, '');
-    if (!clean) return;
+  const handleCreateFileSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const clean = newFileName.trim().replace(/^\/+/, '').replace(/\\/g, '/');
+    if (!clean) {
+      setCreatingFile(false);
+      return;
+    }
     onUpdateFile(clean, '');
     setSelected(clean);
+    setNewFileName('');
+    setCreatingFile(false);
   };
 
   const handleDownloadCurrent = () => {
@@ -65,14 +71,14 @@ export function CodeEditor({ project, onUpdateFile, onDeleteFile, onRunPreview }
 
   const handleOpenFolder = () => {
     if (isElectron() && window.yarbizDesktop?.openWorkspace) {
-      window.yarbizDesktop.openWorkspace(project.slug);
+      window.yarbizDesktop.openWorkspace(project.localPath || project.slug);
     }
   };
 
   return (
     <div className="flex h-full flex-col sm:flex-row bg-canvas">
       {/* File explorer */}
-      <div className="w-full sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-border bg-surface flex flex-col max-h-40 sm:max-h-none">
+      <div className="w-full sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-border bg-surface flex flex-col max-h-44 sm:max-h-none">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Archivos ({filePaths.length})
@@ -88,7 +94,10 @@ export function CodeEditor({ project, onUpdateFile, onDeleteFile, onRunPreview }
               </button>
             )}
             <button
-              onClick={handleNewFile}
+              onClick={() => {
+                setCreatingFile((v) => !v);
+                setNewFileName('');
+              }}
               className="rounded p-1 text-slate-400 hover:bg-panel hover:text-cyan-300"
               title="Nuevo archivo"
             >
@@ -96,6 +105,23 @@ export function CodeEditor({ project, onUpdateFile, onDeleteFile, onRunPreview }
             </button>
           </div>
         </div>
+        {creatingFile && (
+          <form onSubmit={handleCreateFileSubmit} className="border-b border-border p-1.5">
+            <input
+              autoFocus
+              value={newFileName}
+              onChange={(e) => setNewFileName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setCreatingFile(false);
+                  setNewFileName('');
+                }
+              }}
+              placeholder="styles.css o js/app.js"
+              className="w-full rounded-md border border-indigo-500/70 bg-canvas px-2 py-1 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+            />
+          </form>
+        )}
         <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
           {filePaths.length === 0 ? (
             <div className="p-3 text-[11px] text-slate-500">
